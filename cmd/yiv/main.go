@@ -14,8 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/HakeemTheEmperor/yiv-server/internal/config"
+	"github.com/HakeemTheEmperor/yiv-server/internal/store"
 	"github.com/HakeemTheEmperor/yiv-server/internal/web"
+	"github.com/HakeemTheEmperor/yiv-server/migrations"
 )
 
 func main() {
@@ -33,6 +37,23 @@ func main() {
 func run(logger *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
+		return err
+	}
+
+	// Connect the pgx pool and bring the schema up to date before serving.
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		return err
+	}
+
+	logger.Info("running migrations")
+	if err := store.Migrate(ctx, pool, migrations.FS); err != nil {
 		return err
 	}
 
