@@ -7,4 +7,5 @@ import "github.com/HakeemTheEmperor/yiv-server/internal/store"
 var (
 	_ ItemStore    = (*store.PostgresStore)(nil)
 	_ RoadmapStore = (*store.PostgresStore)(nil)
+	_ UserStore    = (*store.PostgresStore)(nil)
 )

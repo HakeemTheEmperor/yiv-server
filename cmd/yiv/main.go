@@ -16,7 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/HakeemTheEmperor/yiv-server/internal/auth"
 	"github.com/HakeemTheEmperor/yiv-server/internal/config"
+	"github.com/HakeemTheEmperor/yiv-server/internal/service"
 	"github.com/HakeemTheEmperor/yiv-server/internal/store"
 	"github.com/HakeemTheEmperor/yiv-server/internal/web"
 	"github.com/HakeemTheEmperor/yiv-server/migrations"
@@ -57,9 +59,23 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	// Compose the layers: store → services + auth → web (decisions/0009).
+	ps := store.New(pool)
+	sessions := auth.NewSessions(cfg)
+	github := auth.NewGitHub(cfg, ps, ps.DB())
+	handler := web.NewServer(
+		cfg,
+		sessions,
+		github,
+		service.NewRoadmapService(ps, ps.DB()),
+		service.NewItemService(ps, ps.DB()),
+		service.NewUserService(ps, ps.DB()),
+		logger,
+	).Handler()
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           web.Router(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

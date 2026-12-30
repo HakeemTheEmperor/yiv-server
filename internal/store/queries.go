@@ -62,6 +62,20 @@ func (s *PostgresStore) EnsureUser(ctx context.Context, db DBTX, githubID int64,
 	return &u, nil
 }
 
+// GetUser loads a user by id. Returns ErrNoRows if absent.
+func (s *PostgresStore) GetUser(ctx context.Context, db DBTX, id string) (*models.User, error) {
+	const q = `
+		select id::text, github_id, github_login, name, avatar_url, created_at
+		from users where id = $1::uuid`
+	var u models.User
+	if err := db.QueryRow(ctx, q, id).Scan(
+		&u.ID, &u.GitHubID, &u.GitHubLogin, &u.Name, &u.AvatarURL, &u.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
 // GetOrCreateRoadmap returns the user's roadmap for year, creating it if absent
 // (one per user per year).
 func (s *PostgresStore) GetOrCreateRoadmap(ctx context.Context, db DBTX, userID string, year int) (*models.Roadmap, error) {
