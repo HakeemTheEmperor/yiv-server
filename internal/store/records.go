@@ -259,6 +259,44 @@ func (s *PostgresStore) ListAttachments(ctx context.Context, db DBTX, recordID s
 	return scanAttachments(rows)
 }
 
+// GetAttachment loads one attachment owned by userID (joined through its
+// record's roadmap). A missing or not-owned row returns ErrNoRows.
+func (s *PostgresStore) GetAttachment(ctx context.Context, db DBTX, userID, id string) (*models.Attachment, error) {
+	const q = `
+		select a.id::text, a.record_id::text, a.storage_key, a.content_type, a.byte_size,
+		       a.width, a.height, a.sort_order, a.created_at
+		from attachments a
+		join records re  on re.id = a.record_id
+		join roadmaps r  on r.id = re.roadmap_id
+		where a.id = $1::uuid and r.user_id = $2::uuid`
+	var a models.Attachment
+	if err := db.QueryRow(ctx, q, id, userID).Scan(
+		&a.ID, &a.RecordID, &a.StorageKey, &a.ContentType, &a.ByteSize,
+		&a.Width, &a.Height, &a.SortOrder, &a.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// DeleteAttachment removes an attachment owned by userID. Returns ErrNoRows if
+// nothing matched (missing or not owned). The caller deletes the blob.
+func (s *PostgresStore) DeleteAttachment(ctx context.Context, db DBTX, userID, id string) error {
+	const q = `
+		delete from attachments a
+		using records re, roadmaps r
+		where a.id = $1::uuid and a.record_id = re.id
+		  and re.roadmap_id = r.id and r.user_id = $2::uuid`
+	tag, err := db.Exec(ctx, q, id, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoRows
+	}
+	return nil
+}
+
 // listAttachmentsForRecords loads the attachments of many records in one query.
 func (s *PostgresStore) listAttachmentsForRecords(ctx context.Context, db DBTX, recordIDs []string) ([]models.Attachment, error) {
 	const q = `

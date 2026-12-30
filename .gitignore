@@ -4,6 +4,9 @@
 # Build output
 /bin/
 
+# Local blob storage (STORAGE_BACKEND=local, decisions/0011)
+/data/
+
 # Go test / coverage artifacts
 *.test
 *.out
