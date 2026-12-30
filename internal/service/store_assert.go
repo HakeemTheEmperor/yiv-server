@@ -8,4 +8,6 @@ var (
 	_ ItemStore    = (*store.PostgresStore)(nil)
 	_ RoadmapStore = (*store.PostgresStore)(nil)
 	_ UserStore    = (*store.PostgresStore)(nil)
+	_ RecordStore  = (*store.PostgresStore)(nil)
+	_ EditionStore = (*store.PostgresStore)(nil)
 )
