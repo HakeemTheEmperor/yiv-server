@@ -13,13 +13,15 @@ import (
 
 // Domain errors, defined once. The web layer maps them to codes + statuses:
 // ErrNotFound → 404 not_found, ErrForbidden → 403 forbidden, ErrValidation →
-// 400 validation, ErrConflict → 409 conflict. The *f helpers wrap a
-// client-facing message while still matching errors.Is against the sentinel.
+// 400 validation, ErrConflict → 409 conflict, ErrSealed → 409 sealed. The *f
+// helpers wrap a client-facing message while still matching errors.Is against
+// the sentinel.
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrForbidden  = errors.New("forbidden")
 	ErrValidation = errors.New("validation")
 	ErrConflict   = errors.New("conflict")
+	ErrSealed     = errors.New("sealed")
 )
 
 // validationf builds a validation error carrying a client-facing message while
@@ -28,8 +30,15 @@ func validationf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrValidation, fmt.Sprintf(format, args...))
 }
 
-// conflictf builds a conflict error (e.g. a write to a sealed edition) carrying
-// a client-facing message while still matching errors.Is(err, ErrConflict).
+// conflictf builds a conflict error (e.g. creating an edition that already
+// exists) carrying a client-facing message while matching errors.Is(err,
+// ErrConflict).
 func conflictf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, args...))
+}
+
+// sealedf builds a sealed-edition error (a plan write after the year froze)
+// carrying a client-facing message while matching errors.Is(err, ErrSealed).
+func sealedf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrSealed, fmt.Sprintf(format, args...))
 }

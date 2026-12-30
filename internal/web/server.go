@@ -17,13 +17,16 @@ import (
 
 // Server holds the dependencies the handlers need and builds the router.
 type Server struct {
-	cfg      *config.Config
-	sessions *auth.Sessions
-	github   *auth.GitHub
-	roadmaps *service.RoadmapService
-	items    *service.ItemService
-	users    *service.UserService
-	logger   *slog.Logger
+	cfg         *config.Config
+	sessions    *auth.Sessions
+	github      *auth.GitHub
+	roadmaps    *service.RoadmapService
+	items       *service.ItemService
+	users       *service.UserService
+	editions    *service.EditionService
+	records     *service.RecordService
+	attachments *service.AttachmentService
+	logger      *slog.Logger
 }
 
 // NewServer wires the web layer to config, auth, and the services.
@@ -34,16 +37,22 @@ func NewServer(
 	roadmaps *service.RoadmapService,
 	items *service.ItemService,
 	users *service.UserService,
+	editions *service.EditionService,
+	records *service.RecordService,
+	attachments *service.AttachmentService,
 	logger *slog.Logger,
 ) *Server {
 	return &Server{
-		cfg:      cfg,
-		sessions: sessions,
-		github:   github,
-		roadmaps: roadmaps,
-		items:    items,
-		users:    users,
-		logger:   logger,
+		cfg:         cfg,
+		sessions:    sessions,
+		github:      github,
+		roadmaps:    roadmaps,
+		items:       items,
+		users:       users,
+		editions:    editions,
+		records:     records,
+		attachments: attachments,
+		logger:      logger,
 	}
 }
 
@@ -72,6 +81,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/items/{id}/updates", s.requireUser(s.handleUpdates))
 	mux.HandleFunc("POST /api/quarters/{q}/reorder", s.requireUser(s.handleReorder))
 	mux.HandleFunc("DELETE /api/items/{id}", s.requireUser(s.handleDeleteItem))
+
+	// Editions (v1).
+	mux.HandleFunc("GET /api/editions", s.requireUser(s.handleListEditions))
+	mux.HandleFunc("POST /api/editions", s.requireUser(s.handleCreateEdition))
+
+	// Records (v1).
+	mux.HandleFunc("GET /api/records", s.requireUser(s.handleListRecords))
+	mux.HandleFunc("POST /api/records", s.requireUser(s.handleCreateRecord))
+	mux.HandleFunc("PATCH /api/records/{id}", s.requireUser(s.handleEditRecord))
+	mux.HandleFunc("DELETE /api/records/{id}", s.requireUser(s.handleDeleteRecord))
+
+	// Attachments (v1).
+	mux.HandleFunc("POST /api/records/{id}/attachments", s.requireUser(s.handleUploadAttachment))
+	mux.HandleFunc("GET /api/attachments/{id}", s.requireUser(s.handleServeAttachment))
+	mux.HandleFunc("DELETE /api/attachments/{id}", s.requireUser(s.handleDeleteAttachment))
 
 	return s.withCORS(mux)
 }

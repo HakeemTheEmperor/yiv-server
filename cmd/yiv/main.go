@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/HakeemTheEmperor/yiv-server/internal/auth"
+	"github.com/HakeemTheEmperor/yiv-server/internal/blob"
 	"github.com/HakeemTheEmperor/yiv-server/internal/config"
 	"github.com/HakeemTheEmperor/yiv-server/internal/service"
 	"github.com/HakeemTheEmperor/yiv-server/internal/store"
@@ -59,17 +60,37 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	// Image storage backend (local in dev, S3-compatible in prod — decisions/0011).
+	blobs, err := blob.New(ctx, blob.Options{
+		Backend:         cfg.StorageBackend,
+		LocalRoot:       cfg.BlobLocalRoot,
+		Endpoint:        cfg.S3Endpoint,
+		Region:          cfg.S3Region,
+		Bucket:          cfg.S3Bucket,
+		AccessKeyID:     cfg.S3AccessKeyID,
+		SecretAccessKey: cfg.S3SecretAccessKey,
+		PublicBase:      cfg.S3PublicBase,
+		ForcePathStyle:  cfg.S3ForcePathStyle,
+	})
+	if err != nil {
+		return err
+	}
+
 	// Compose the layers: store → services + auth → web (decisions/0009).
 	ps := store.New(pool)
 	sessions := auth.NewSessions(cfg)
 	github := auth.NewGitHub(cfg, ps, ps.DB())
+	editions := service.NewEditionService(ps, ps.DB())
 	handler := web.NewServer(
 		cfg,
 		sessions,
 		github,
 		service.NewRoadmapService(ps, ps.DB()),
-		service.NewItemService(ps, ps.DB()),
+		service.NewItemService(ps, editions, ps.DB()),
 		service.NewUserService(ps, ps.DB()),
+		editions,
+		service.NewRecordService(ps, editions, ps.DB()),
+		service.NewAttachmentService(ps, blobs, ps.DB()),
 		logger,
 	).Handler()
 

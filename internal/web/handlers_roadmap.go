@@ -23,6 +23,12 @@ func (s *Server) handleRoadmap(w http.ResponseWriter, r *http.Request) {
 			writeErrorCode(w, http.StatusBadRequest, "validation", "year must be a 4-digit year")
 			return
 		}
+		// An explicit year must name an edition the user has (decisions/0013);
+		// only the default (current year) is auto-created, on first view.
+		if err := s.editions.MustExist(r.Context(), userID(r.Context()), n); err != nil {
+			writeError(w, s.logger, err)
+			return
+		}
 		year = n
 	}
 

@@ -27,6 +27,24 @@ func (f *fakeItemStore) GetOrCreateRoadmap(_ context.Context, _ store.DBTX, user
 	return &models.Roadmap{ID: "rm-1", UserID: userID, Year: year}, nil
 }
 
+// EditionStore methods — so the fake can back the EditionService the ItemService
+// now consults for the seal guard.
+func (f *fakeItemStore) GetRoadmap(_ context.Context, _ store.DBTX, userID string, year int) (*models.Roadmap, error) {
+	return &models.Roadmap{ID: "rm-1", UserID: userID, Year: year}, nil
+}
+
+func (f *fakeItemStore) ListEditions(_ context.Context, _ store.DBTX, _ string) ([]models.Roadmap, error) {
+	return nil, nil
+}
+
+// liveEditions is an EditionService over the fake with the clock pinned to a
+// year where 2026 is live, so item mutations aren't blocked by the seal guard.
+func liveEditions(fake *fakeItemStore) *EditionService {
+	eds := NewEditionService(fake, nil)
+	eds.now = at(2026, time.June, 1)
+	return eds
+}
+
 func (f *fakeItemStore) GetItem(_ context.Context, _ store.DBTX, _ , id string) (*models.Item, error) {
 	if f.item == nil || f.item.ID != id {
 		return nil, store.ErrNoRows
@@ -125,7 +143,7 @@ func TestMoveRecordsSlipAndQuarterChange(t *testing.T) {
 		},
 		themes: []models.Theme{{ID: 1, Slug: "career", Name: "Career"}},
 	}
-	svc := NewItemService(fake, nil)
+	svc := NewItemService(fake, liveEditions(fake), nil)
 
 	q3 := 3
 	got, err := svc.Move(context.Background(), "user-1", "item-1", MoveInput{TargetQuarter: &q3})
@@ -161,7 +179,7 @@ func TestMoveRecordsSlipAndQuarterChange(t *testing.T) {
 // TestMoveRejectsBadQuarter checks quarter validation surfaces as ErrValidation.
 func TestMoveRejectsBadQuarter(t *testing.T) {
 	fake := &fakeItemStore{item: &models.Item{ID: "item-1", TargetQuarter: 1, OriginalQuarter: 1, RoadmapYear: 2026}}
-	svc := NewItemService(fake, nil)
+	svc := NewItemService(fake, liveEditions(fake), nil)
 
 	bad := 9
 	_, err := svc.Move(context.Background(), "user-1", "item-1", MoveInput{TargetQuarter: &bad})

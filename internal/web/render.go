@@ -66,6 +66,12 @@ func writeError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeErrorCode(w, http.StatusNotFound, "not_found", "resource not found")
 	case errors.Is(err, service.ErrForbidden):
 		writeErrorCode(w, http.StatusForbidden, "forbidden", "forbidden")
+	case errors.Is(err, service.ErrSealed):
+		writeErrorCode(w, http.StatusConflict, "sealed",
+			strings.TrimPrefix(err.Error(), "sealed: "))
+	case errors.Is(err, service.ErrConflict):
+		writeErrorCode(w, http.StatusConflict, "conflict",
+			strings.TrimPrefix(err.Error(), "conflict: "))
 	default:
 		if logger != nil {
 			logger.Error("unhandled error", "error", err)

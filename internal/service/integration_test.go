@@ -34,7 +34,8 @@ func TestRoundTripAgainstPostgres(t *testing.T) {
 	}
 
 	ps := store.New(pool)
-	items := NewItemService(ps, ps.DB())
+	editions := NewEditionService(ps, ps.DB())
+	items := NewItemService(ps, editions, ps.DB())
 	roadmaps := NewRoadmapService(ps, ps.DB())
 
 	// A unique GitHub identity per run; cleaned up (cascades) at the end.

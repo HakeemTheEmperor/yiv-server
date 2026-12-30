@@ -31,6 +31,13 @@ func (f *fakeEditionStore) ListEditions(_ context.Context, _ store.DBTX, _ strin
 	return out, nil
 }
 
+func (f *fakeEditionStore) GetRoadmap(_ context.Context, _ store.DBTX, _ string, year int) (*models.Roadmap, error) {
+	if r, ok := f.roadmaps[year]; ok {
+		return r, nil
+	}
+	return nil, store.ErrNoRows
+}
+
 func (f *fakeEditionStore) GetOrCreateRoadmap(_ context.Context, _ store.DBTX, userID string, year int) (*models.Roadmap, error) {
 	if f.roadmaps == nil {
 		f.roadmaps = map[int]*models.Roadmap{}
@@ -87,14 +94,29 @@ func TestCreateWindow(t *testing.T) {
 	}
 }
 
+// TestCreateRejectsDuplicate checks that re-creating an existing edition is a
+// conflict (the API maps this to 409).
+func TestCreateRejectsDuplicate(t *testing.T) {
+	svc := NewEditionService(&fakeEditionStore{}, nil)
+	svc.now = at(2026, time.June, 1)
+
+	if _, err := svc.Create(context.Background(), "user-1", 2026); err != nil {
+		t.Fatalf("first Create: %v", err)
+	}
+	_, err := svc.Create(context.Background(), "user-1", 2026)
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("duplicate Create: error = %v, want ErrConflict", err)
+	}
+}
+
 // TestMustBeMutable checks the seal guard: a sealed year blocks a plan write
 // (ErrConflict), while live and grace years pass.
 func TestMustBeMutable(t *testing.T) {
 	svc := NewEditionService(&fakeEditionStore{}, nil)
 
 	svc.now = at(2026, time.June, 1)
-	if err := svc.MustBeMutable(2025); !errors.Is(err, ErrConflict) {
-		t.Errorf("sealed year: error = %v, want ErrConflict", err)
+	if err := svc.MustBeMutable(2025); !errors.Is(err, ErrSealed) {
+		t.Errorf("sealed year: error = %v, want ErrSealed", err)
 	}
 	if err := svc.MustBeMutable(2026); err != nil {
 		t.Errorf("live year: unexpected error %v", err)

@@ -29,15 +29,18 @@ type ItemStore interface {
 }
 
 // ItemService owns item rules: validation, ownership, slip, and the
-// transaction-composed moves/status/edit writes.
+// transaction-composed moves/status/edit writes. Every mutation consults the
+// edition service so a sealed year's plan is frozen (decisions/0013).
 type ItemService struct {
-	store ItemStore
-	db    store.DBTX // non-transactional querier (the pool), for reads
+	store    ItemStore
+	editions *EditionService
+	db       store.DBTX // non-transactional querier (the pool), for reads
 }
 
-// NewItemService wires the service to a store and its pool querier.
-func NewItemService(st ItemStore, db store.DBTX) *ItemService {
-	return &ItemService{store: st, db: db}
+// NewItemService wires the service to a store, the edition service (for the
+// seal guard), and its pool querier.
+func NewItemService(st ItemStore, editions *EditionService, db store.DBTX) *ItemService {
+	return &ItemService{store: st, editions: editions, db: db}
 }
 
 // CreateItemInput is a new item's fields. OriginalQuarter is set to
@@ -84,6 +87,9 @@ func (s *ItemService) Create(ctx context.Context, userID string, year int, in Cr
 			return nil, err
 		}
 	}
+	if err := s.editions.MustBeMutable(year); err != nil {
+		return nil, err
+	}
 
 	rm, err := s.store.GetOrCreateRoadmap(ctx, s.db, userID, year)
 	if err != nil {
@@ -109,8 +115,12 @@ func (s *ItemService) Create(ctx context.Context, userID string, year int, in Cr
 // Edit applies a partial field edit and records an "edit" timeline entry, in
 // one transaction.
 func (s *ItemService) Edit(ctx context.Context, userID, id string, in EditItemInput) (*models.Item, error) {
-	if _, err := s.load(ctx, userID, id); err != nil {
+	cur, err := s.load(ctx, userID, id)
+	if err != nil {
 		return nil, err // ownership check
+	}
+	if err := s.editions.MustBeMutable(cur.RoadmapYear); err != nil {
+		return nil, err
 	}
 	if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
 		return nil, validationf("title cannot be empty")
@@ -125,7 +135,7 @@ func (s *ItemService) Edit(ctx context.Context, userID, id string, in EditItemIn
 		in.Title = &trimmed
 	}
 
-	err := s.store.WithTx(ctx, func(tx store.DBTX) error {
+	err = s.store.WithTx(ctx, func(tx store.DBTX) error {
 		if err := s.store.UpdateItemFields(ctx, tx, id, in.Title, in.Description, in.ThemeID); err != nil {
 			return err
 		}
@@ -151,6 +161,9 @@ func (s *ItemService) Move(ctx context.Context, userID, id string, in MoveInput)
 	}
 	cur, err := s.load(ctx, userID, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.editions.MustBeMutable(cur.RoadmapYear); err != nil {
 		return nil, err
 	}
 
@@ -204,6 +217,9 @@ func (s *ItemService) SetStatus(ctx context.Context, userID, id string, status m
 	if err != nil {
 		return nil, err
 	}
+	if err := s.editions.MustBeMutable(cur.RoadmapYear); err != nil {
+		return nil, err
+	}
 	if cur.Status == status {
 		return cur, nil // no-op, no timeline noise
 	}
@@ -226,8 +242,12 @@ func (s *ItemService) AddNote(ctx context.Context, userID, id, body string) (*mo
 	if body == "" {
 		return nil, validationf("note body is required")
 	}
-	if _, err := s.load(ctx, userID, id); err != nil {
+	cur, err := s.load(ctx, userID, id)
+	if err != nil {
 		return nil, err // ownership
+	}
+	if err := s.editions.MustBeMutable(cur.RoadmapYear); err != nil {
+		return nil, err
 	}
 	return s.store.InsertUpdate(ctx, s.db, &models.Update{
 		ItemID: id,
@@ -250,6 +270,9 @@ func (s *ItemService) Reorder(ctx context.Context, userID string, year, quarter 
 	if err := validateQuarter(quarter); err != nil {
 		return err
 	}
+	if err := s.editions.MustBeMutable(year); err != nil {
+		return err
+	}
 	rm, err := s.store.GetOrCreateRoadmap(ctx, s.db, userID, year)
 	if err != nil {
 		return err
@@ -266,8 +289,15 @@ func (s *ItemService) Reorder(ctx context.Context, userID string, year, quarter 
 	})
 }
 
-// Delete removes an item the user owns.
+// Delete removes an item the user owns, unless its edition is sealed.
 func (s *ItemService) Delete(ctx context.Context, userID, id string) error {
+	cur, err := s.load(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if err := s.editions.MustBeMutable(cur.RoadmapYear); err != nil {
+		return err
+	}
 	return mapNotFound(s.store.DeleteItem(ctx, s.db, userID, id))
 }
 

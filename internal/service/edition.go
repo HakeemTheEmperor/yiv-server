@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/HakeemTheEmperor/yiv-server/internal/models"
@@ -19,6 +20,7 @@ const (
 // EditionStore is the slice of the store EditionService needs.
 type EditionStore interface {
 	ListEditions(ctx context.Context, db store.DBTX, userID string) ([]models.Roadmap, error)
+	GetRoadmap(ctx context.Context, db store.DBTX, userID string, year int) (*models.Roadmap, error)
 	GetOrCreateRoadmap(ctx context.Context, db store.DBTX, userID string, year int) (*models.Roadmap, error)
 }
 
@@ -37,17 +39,23 @@ func NewEditionService(st EditionStore, db store.DBTX) *EditionService {
 	return &EditionService{store: st, db: db, now: time.Now}
 }
 
-// curYear is the current calendar year per the service clock.
-func (s *EditionService) curYear() int { return s.now().Year() }
+// CurrentYear is the current calendar year per the service clock.
+func (s *EditionService) CurrentYear() int { return s.now().Year() }
+
+// Window returns the inclusive creation window [min, max] for the current year.
+func (s *EditionService) Window() (min, max int) {
+	cur := s.CurrentYear()
+	return cur - windowBack, cur + windowFwd
+}
 
 // State returns a year's derived lifecycle state.
 func (s *EditionService) State(year int) models.EditionState {
-	return models.StateFor(year, s.curYear(), s.now())
+	return models.StateFor(year, s.CurrentYear(), s.now())
 }
 
 // validateWindow rejects a creation year outside currentYear−2 … +10.
 func (s *EditionService) validateWindow(year int) error {
-	cur := s.curYear()
+	cur := s.CurrentYear()
 	if year < cur-windowBack || year > cur+windowFwd {
 		return validationf("year %d is outside the creation window %d–%d", year, cur-windowBack, cur+windowFwd)
 	}
@@ -73,14 +81,32 @@ func (s *EditionService) List(ctx context.Context, userID string) ([]models.Edit
 	return editions, nil
 }
 
-// Create opens (or returns) the user's edition for year, after window
-// validation, and returns it with its derived state.
+// Create opens a new edition for year, after window validation. A year that
+// already has an edition is a conflict (the API returns 409).
 func (s *EditionService) Create(ctx context.Context, userID string, year int) (*models.Edition, error) {
-	rm, err := s.ResolveForYear(ctx, userID, year)
+	if err := s.validateWindow(year); err != nil {
+		return nil, err
+	}
+	if _, err := s.store.GetRoadmap(ctx, s.db, userID, year); err == nil {
+		return nil, conflictf("the %d edition already exists", year)
+	} else if !errors.Is(err, store.ErrNoRows) {
+		return nil, err
+	}
+	rm, err := s.store.GetOrCreateRoadmap(ctx, s.db, userID, year)
 	if err != nil {
 		return nil, err
 	}
 	return &models.Edition{ID: rm.ID, Year: rm.Year, CreatedAt: rm.CreatedAt, State: s.State(rm.Year)}, nil
+}
+
+// MustExist reports a missing edition as ErrNotFound — used by read endpoints
+// that take an explicit ?year= (an edition the user never created is a 404,
+// not an empty auto-created view).
+func (s *EditionService) MustExist(ctx context.Context, userID string, year int) error {
+	if _, err := s.store.GetRoadmap(ctx, s.db, userID, year); err != nil {
+		return mapNotFound(err)
+	}
+	return nil
 }
 
 // ResolveForYear returns the user's roadmap for year, creating it if absent —
@@ -98,7 +124,7 @@ func (s *EditionService) ResolveForYear(ctx context.Context, userID string, year
 // (decisions/0013); only record edits/deletes and all item writes consult it.
 func (s *EditionService) MustBeMutable(year int) error {
 	if s.State(year) == models.EditionSealed {
-		return conflictf("the %d plan is sealed and can no longer be changed", year)
+		return sealedf("the %d plan is sealed and can no longer be changed", year)
 	}
 	return nil
 }

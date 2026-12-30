@@ -94,6 +94,13 @@ func (f *fakeRecordStore) ListEditions(_ context.Context, _ store.DBTX, _ string
 	return out, nil
 }
 
+func (f *fakeRecordStore) GetRoadmap(_ context.Context, _ store.DBTX, _ string, year int) (*models.Roadmap, error) {
+	if r, ok := f.roadmaps[year]; ok {
+		return r, nil
+	}
+	return nil, store.ErrNoRows
+}
+
 func (f *fakeRecordStore) GetOrCreateRoadmap(_ context.Context, _ store.DBTX, userID string, year int) (*models.Roadmap, error) {
 	if f.roadmaps == nil {
 		f.roadmaps = map[int]*models.Roadmap{}
@@ -213,7 +220,7 @@ func TestSealedAppendButNoEdit(t *testing.T) {
 
 	newTitle := "edited"
 	_, err = svc.Edit(ctx, "user-1", rec.ID, EditRecordInput{Title: &newTitle})
-	if !errors.Is(err, ErrConflict) {
-		t.Errorf("edit on sealed edition: error = %v, want ErrConflict", err)
+	if !errors.Is(err, ErrSealed) {
+		t.Errorf("edit on sealed edition: error = %v, want ErrSealed", err)
 	}
 }

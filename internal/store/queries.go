@@ -76,6 +76,19 @@ func (s *PostgresStore) GetUser(ctx context.Context, db DBTX, id string) (*model
 	return &u, nil
 }
 
+// GetRoadmap returns the user's roadmap for year, or ErrNoRows if it does not
+// exist (no creation). Used where a missing edition must be a 404.
+func (s *PostgresStore) GetRoadmap(ctx context.Context, db DBTX, userID string, year int) (*models.Roadmap, error) {
+	const q = `
+		select id::text, user_id::text, year, created_at
+		from roadmaps where user_id = $1::uuid and year = $2`
+	var r models.Roadmap
+	if err := db.QueryRow(ctx, q, userID, year).Scan(&r.ID, &r.UserID, &r.Year, &r.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
 // GetOrCreateRoadmap returns the user's roadmap for year, creating it if absent
 // (one per user per year).
 func (s *PostgresStore) GetOrCreateRoadmap(ctx context.Context, db DBTX, userID string, year int) (*models.Roadmap, error) {
