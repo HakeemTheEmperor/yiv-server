@@ -1,0 +1,10 @@
+# Local environment & secrets
+.env
+
+# Build output
+/bin/
+
+# Go test / coverage artifacts
+*.test
+*.out
+coverage.*
