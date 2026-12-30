@@ -23,6 +23,16 @@ type Config struct {
 	BaseURL string
 	// AppOrigin is the SPA origin allowed by CORS, e.g. "https://app.yiv.dev".
 	AppOrigin string
+	// CookieDomain scopes the session cookie in prod (e.g. ".yiv.app" so it is
+	// first-party across app/api subdomains — decisions/0008). Empty in dev,
+	// where the cookie is host-only behind the Vite proxy.
+	CookieDomain string
+}
+
+// CookieSecure reports whether the session cookie should carry the Secure
+// attribute — true whenever the API is served over HTTPS (prod).
+func (c *Config) CookieSecure() bool {
+	return strings.HasPrefix(c.BaseURL, "https://")
 }
 
 // Load reads configuration from the environment, applies defaults, and
@@ -37,6 +47,7 @@ func Load() (*Config, error) {
 		Addr:               getenv("YIV_ADDR", ":8080"),
 		BaseURL:            os.Getenv("YIV_BASE_URL"),
 		AppOrigin:          os.Getenv("APP_ORIGIN"),
+		CookieDomain:       os.Getenv("COOKIE_DOMAIN"),
 	}
 
 	var missing []string
