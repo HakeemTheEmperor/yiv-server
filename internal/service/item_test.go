@@ -17,6 +17,7 @@ type fakeItemStore struct {
 	themes        []models.Theme
 	recorded      []models.Update
 	nextUpdateSeq int
+	items         map[string]*models.Item // bulk tests (v1.6); keyed by id
 }
 
 func (f *fakeItemStore) WithTx(ctx context.Context, fn func(store.DBTX) error) error {
@@ -122,6 +123,67 @@ func (f *fakeItemStore) ReorderQuarter(_ context.Context, _ store.DBTX, _ string
 
 func (f *fakeItemStore) DeleteItem(_ context.Context, _ store.DBTX, _, _ string) error {
 	f.item = nil
+	return nil
+}
+
+// --- bulk (v1.6) — operate on the items map ---------------------------------
+
+func (f *fakeItemStore) ListItemRefs(_ context.Context, _ store.DBTX, _ string, ids []string) ([]store.BulkRef, error) {
+	var refs []store.BulkRef
+	for _, id := range ids {
+		if it, ok := f.items[id]; ok {
+			refs = append(refs, store.BulkRef{ID: id, Year: it.RoadmapYear})
+		}
+	}
+	return refs, nil
+}
+
+func (f *fakeItemStore) ListItemIDsByFilter(_ context.Context, _ store.DBTX, _ string, year int, flt store.ItemBulkFilter) ([]string, error) {
+	var ids []string
+	for id, it := range f.items {
+		if it.RoadmapYear != year {
+			continue
+		}
+		if flt.Quarter != nil && it.TargetQuarter != *flt.Quarter {
+			continue
+		}
+		if flt.ThemeID != nil && it.ThemeID != *flt.ThemeID {
+			continue
+		}
+		if flt.Status != nil && string(it.Status) != *flt.Status {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (f *fakeItemStore) DeleteItemsByIDs(_ context.Context, _ store.DBTX, _ string, ids []string) (int64, error) {
+	var n int64
+	for _, id := range ids {
+		if _, ok := f.items[id]; ok {
+			delete(f.items, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeItemStore) SetItemsStatus(_ context.Context, _ store.DBTX, _ string, ids []string, status models.Status) error {
+	for _, id := range ids {
+		if it, ok := f.items[id]; ok {
+			it.Status = status
+		}
+	}
+	return nil
+}
+
+func (f *fakeItemStore) SetItemsTheme(_ context.Context, _ store.DBTX, _ string, ids []string, themeID int) error {
+	for _, id := range ids {
+		if it, ok := f.items[id]; ok {
+			it.ThemeID = themeID
+		}
+	}
 	return nil
 }
 

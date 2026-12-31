@@ -26,6 +26,12 @@ type ItemStore interface {
 	ListUpdates(ctx context.Context, db store.DBTX, itemID string) ([]models.Update, error)
 	ReorderQuarter(ctx context.Context, db store.DBTX, roadmapID string, quarter int, orderedIDs []string) error
 	DeleteItem(ctx context.Context, db store.DBTX, userID, id string) error
+	// Bulk (v1.6, decisions/0020).
+	ListItemRefs(ctx context.Context, db store.DBTX, userID string, ids []string) ([]store.BulkRef, error)
+	ListItemIDsByFilter(ctx context.Context, db store.DBTX, userID string, year int, f store.ItemBulkFilter) ([]string, error)
+	DeleteItemsByIDs(ctx context.Context, db store.DBTX, userID string, ids []string) (int64, error)
+	SetItemsStatus(ctx context.Context, db store.DBTX, userID string, ids []string, status models.Status) error
+	SetItemsTheme(ctx context.Context, db store.DBTX, userID string, ids []string, themeID int) error
 }
 
 // ItemService owns item rules: validation, ownership, slip, and the

@@ -98,7 +98,7 @@ func run(logger *slog.Logger) error {
 		service.NewItemService(ps, editions, ps.DB()),
 		service.NewUserService(ps, ps.DB()),
 		editions,
-		service.NewRecordService(ps, editions, ps.DB()),
+		service.NewRecordService(ps, editions, ps.DB(), blobs),
 		service.NewAttachmentService(ps, blobs, ps.DB()),
 		conns,
 		syncer,

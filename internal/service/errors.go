@@ -42,6 +42,13 @@ func conflictf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, args...))
 }
 
+// forbiddenf builds a forbidden error (e.g. a bulk selection naming a row that
+// is not the user's) carrying a client-facing message while matching
+// errors.Is(err, ErrForbidden).
+func forbiddenf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrForbidden, fmt.Sprintf(format, args...))
+}
+
 // sealedf builds a sealed-edition error (a plan write after the year froze)
 // carrying a client-facing message while matching errors.Is(err, ErrSealed).
 func sealedf(format string, args ...any) error {

@@ -36,7 +36,7 @@ func TestRecordsRoundTripAgainstPostgres(t *testing.T) {
 
 	ps := store.New(pool)
 	editions := NewEditionService(ps, ps.DB())
-	records := NewRecordService(ps, editions, ps.DB())
+	records := NewRecordService(ps, editions, ps.DB(), nil)
 
 	ghID := time.Now().UnixNano()
 	user, err := ps.EnsureUser(ctx, ps.DB(), ghID, "octocat", nil, nil)

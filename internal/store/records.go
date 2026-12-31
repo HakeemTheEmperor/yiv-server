@@ -17,6 +17,7 @@ type RecordFilter struct {
 	Year    *int
 	Kind    *string
 	ThemeID *int
+	Source  *string
 }
 
 // recordColumns is the full record select: record fields, the owning roadmap's
@@ -222,6 +223,10 @@ func (s *PostgresStore) ListRecords(ctx context.Context, db DBTX, userID string,
 	if f.ThemeID != nil {
 		args = append(args, *f.ThemeID)
 		q += ` and re.theme_id = $` + strconv.Itoa(len(args))
+	}
+	if f.Source != nil {
+		args = append(args, *f.Source)
+		q += ` and re.source = $` + strconv.Itoa(len(args))
 	}
 	q += ` order by re.occurred_on desc, re.created_at desc, re.id`
 

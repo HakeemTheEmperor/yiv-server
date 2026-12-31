@@ -15,11 +15,12 @@ import (
 // no database. It holds records by id, roadmaps by year, and an optional
 // linked item.
 type fakeRecordStore struct {
-	records  map[string]*models.Record
-	roadmaps map[int]*models.Roadmap
-	themes   []models.Theme
-	item     *models.Item // the one item GetItem will return (user-scoped)
-	seq      int
+	records    map[string]*models.Record
+	roadmaps   map[int]*models.Roadmap
+	themes     []models.Theme
+	item       *models.Item        // the one item GetItem will return (user-scoped)
+	seq        int
+	attachKeys map[string][]string // bulk tests (v1.6): record id -> blob keys
 }
 
 func (f *fakeRecordStore) InsertRecord(_ context.Context, _ store.DBTX, re *models.Record) (*models.Record, error) {
@@ -86,6 +87,71 @@ func (f *fakeRecordStore) GetItem(_ context.Context, _ store.DBTX, _, id string)
 	return &cp, nil
 }
 
+func (f *fakeRecordStore) WithTx(ctx context.Context, fn func(store.DBTX) error) error {
+	return fn(nil)
+}
+
+// --- bulk (v1.6) ------------------------------------------------------------
+
+func (f *fakeRecordStore) ListRecordRefs(_ context.Context, _ store.DBTX, _ string, ids []string) ([]store.BulkRef, error) {
+	var refs []store.BulkRef
+	for _, id := range ids {
+		if re, ok := f.records[id]; ok {
+			refs = append(refs, store.BulkRef{ID: id, Year: re.RoadmapYear})
+		}
+	}
+	return refs, nil
+}
+
+func (f *fakeRecordStore) ListRecordIDsByFilter(_ context.Context, _ store.DBTX, _ string, flt store.RecordFilter) ([]string, error) {
+	var ids []string
+	for id, re := range f.records {
+		if flt.Year != nil && re.RoadmapYear != *flt.Year {
+			continue
+		}
+		if flt.Kind != nil && string(re.Kind) != *flt.Kind {
+			continue
+		}
+		if flt.ThemeID != nil && (re.ThemeID == nil || *re.ThemeID != *flt.ThemeID) {
+			continue
+		}
+		if flt.Source != nil && string(re.Source) != *flt.Source {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (f *fakeRecordStore) ListAttachmentKeysForRecords(_ context.Context, _ store.DBTX, recordIDs []string) ([]string, error) {
+	var keys []string
+	for _, id := range recordIDs {
+		keys = append(keys, f.attachKeys[id]...)
+	}
+	return keys, nil
+}
+
+func (f *fakeRecordStore) DeleteRecordsByIDs(_ context.Context, _ store.DBTX, _ string, ids []string) (int64, error) {
+	var n int64
+	for _, id := range ids {
+		if _, ok := f.records[id]; ok {
+			delete(f.records, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeRecordStore) SetRecordsTheme(_ context.Context, _ store.DBTX, _ string, ids []string, themeID int) error {
+	tid := themeID
+	for _, id := range ids {
+		if re, ok := f.records[id]; ok {
+			re.ThemeID = &tid
+		}
+	}
+	return nil
+}
+
 func (f *fakeRecordStore) ListEditions(_ context.Context, _ store.DBTX, _ string) ([]models.Roadmap, error) {
 	var out []models.Roadmap
 	for _, r := range f.roadmaps {
@@ -124,7 +190,7 @@ func newRecordSvc() (*RecordService, *fakeRecordStore) {
 	}
 	eds := NewEditionService(fake, nil)
 	eds.now = at(2026, time.June, 1)
-	return NewRecordService(fake, eds, nil), fake
+	return NewRecordService(fake, eds, nil, nil), fake
 }
 
 func date(year int, month time.Month, day int) time.Time {

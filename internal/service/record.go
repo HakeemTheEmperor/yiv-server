@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HakeemTheEmperor/yiv-server/internal/blob"
 	"github.com/HakeemTheEmperor/yiv-server/internal/models"
 	"github.com/HakeemTheEmperor/yiv-server/internal/store"
 )
@@ -19,6 +20,13 @@ type RecordStore interface {
 	DeleteRecord(ctx context.Context, db store.DBTX, userID, id string) error
 	ListThemes(ctx context.Context, db store.DBTX) ([]models.Theme, error)
 	GetItem(ctx context.Context, db store.DBTX, userID, id string) (*models.Item, error)
+	WithTx(ctx context.Context, fn func(store.DBTX) error) error
+	// Bulk (v1.6, decisions/0020).
+	ListRecordRefs(ctx context.Context, db store.DBTX, userID string, ids []string) ([]store.BulkRef, error)
+	ListRecordIDsByFilter(ctx context.Context, db store.DBTX, userID string, f store.RecordFilter) ([]string, error)
+	ListAttachmentKeysForRecords(ctx context.Context, db store.DBTX, recordIDs []string) ([]string, error)
+	DeleteRecordsByIDs(ctx context.Context, db store.DBTX, userID string, ids []string) (int64, error)
+	SetRecordsTheme(ctx context.Context, db store.DBTX, userID string, ids []string, themeID int) error
 }
 
 // RecordService owns record rules: validation, ownership, the occurred-on
@@ -28,12 +36,14 @@ type RecordService struct {
 	store    RecordStore
 	editions *EditionService
 	db       store.DBTX
+	blobs    blob.Store // best-effort image cleanup on delete; may be nil in tests
 }
 
-// NewRecordService wires the service to a store, the edition service, and the
-// pool querier.
-func NewRecordService(st RecordStore, editions *EditionService, db store.DBTX) *RecordService {
-	return &RecordService{store: st, editions: editions, db: db}
+// NewRecordService wires the service to a store, the edition service, the pool
+// querier, and the blob backend (for cleaning up image blobs when records are
+// deleted in bulk). blobs may be nil, in which case blob cleanup is skipped.
+func NewRecordService(st RecordStore, editions *EditionService, db store.DBTX, blobs blob.Store) *RecordService {
+	return &RecordService{store: st, editions: editions, db: db, blobs: blobs}
 }
 
 // CreateRecordInput is a new record's fields. Source is always manual here;

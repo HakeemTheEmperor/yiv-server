@@ -88,6 +88,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/quarters/{q}/reorder", s.requireUser(s.handleReorder))
 	mux.HandleFunc("DELETE /api/items/{id}", s.requireUser(s.handleDeleteItem))
 
+	// Bulk item operations (v1.6).
+	mux.HandleFunc("POST /api/items/bulk-delete", s.requireUser(s.handleBulkDeleteItems))
+	mux.HandleFunc("POST /api/items/bulk-status", s.requireUser(s.handleBulkSetStatus))
+	mux.HandleFunc("POST /api/items/bulk-theme", s.requireUser(s.handleBulkSetItemTheme))
+
 	// Editions (v1).
 	mux.HandleFunc("GET /api/editions", s.requireUser(s.handleListEditions))
 	mux.HandleFunc("POST /api/editions", s.requireUser(s.handleCreateEdition))
@@ -97,6 +102,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/records", s.requireUser(s.handleCreateRecord))
 	mux.HandleFunc("PATCH /api/records/{id}", s.requireUser(s.handleEditRecord))
 	mux.HandleFunc("DELETE /api/records/{id}", s.requireUser(s.handleDeleteRecord))
+
+	// Bulk record operations (v1.6).
+	mux.HandleFunc("POST /api/records/bulk-delete", s.requireUser(s.handleBulkDeleteRecords))
+	mux.HandleFunc("POST /api/records/bulk-theme", s.requireUser(s.handleBulkSetRecordTheme))
 
 	// Attachments (v1).
 	mux.HandleFunc("POST /api/records/{id}/attachments", s.requireUser(s.handleUploadAttachment))
