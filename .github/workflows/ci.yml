@@ -1,0 +1,54 @@
+# CI for yiv-server (decisions/0023, docs/deployment.md). Every PR and every
+# push to main is build/vet/test-gated before it can deploy. A Postgres service
+# container backs TEST_DATABASE_URL so the gated integration tests actually run
+# (they self-migrate via store.Migrate). The S3 path stays unexercised — no
+# secrets in CI, as the README notes.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build-test:
+    name: build-test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: yiv_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The gated integration tests read TEST_DATABASE_URL; without it they skip.
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/yiv_test?sslmode=disable
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
