@@ -37,7 +37,7 @@ const (
 	UpdateEdit          UpdateKind = "edit"
 )
 
-// Theme is one of the eight seeded, fixed classifications.
+// Theme is one of the nine seeded, fixed classifications.
 type Theme struct {
 	ID        int
 	Slug      string

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/github"
@@ -57,18 +59,76 @@ func (g *GitHub) AuthCodeURL(state string) string {
 	return g.conf.AuthCodeURL(state)
 }
 
-// Authenticate completes the callback: exchange the code for a token, fetch the
-// GitHub user, and upsert it — returning the local user.
+// Authenticate completes the sign-in callback: exchange the code for a token,
+// fetch the GitHub user, and upsert it — returning the local user. The token is
+// discarded (sign-in stays tokenless — decisions/0005, 0018).
 func (g *GitHub) Authenticate(ctx context.Context, code string) (*models.User, error) {
+	user, _, err := g.exchangeAndEnsure(ctx, code)
+	return user, err
+}
+
+// Connection carries the captured OAuth token after a connect flow, for the
+// connection service to store encrypted (decisions/0018). AccessToken is the
+// raw token; Scopes is the space-separated list GitHub granted.
+type Connection struct {
+	AccessToken string
+	Scopes      string
+}
+
+// AuthenticateConnect completes the connect-sync callback: like Authenticate it
+// exchanges the code and upserts the user, but also returns the OAuth token and
+// granted scopes so the caller can persist the connection (decisions/0018). The
+// connect flow reuses the read:user scope — no widening for v1.5.
+func (g *GitHub) AuthenticateConnect(ctx context.Context, code string) (*models.User, *Connection, error) {
+	user, token, err := g.exchangeAndEnsure(ctx, code)
+	if err != nil {
+		return nil, nil, err
+	}
+	scopes, _ := token.Extra("scope").(string)
+	return user, &Connection{AccessToken: token.AccessToken, Scopes: scopes}, nil
+}
+
+// exchangeAndEnsure exchanges the OAuth code, fetches the GitHub user, and
+// upserts the local identity — the shared core of sign-in and connect.
+func (g *GitHub) exchangeAndEnsure(ctx context.Context, code string) (*models.User, *oauth2.Token, error) {
 	token, err := g.conf.Exchange(ctx, code)
 	if err != nil {
-		return nil, fmt.Errorf("auth: exchange code: %w", err)
+		return nil, nil, fmt.Errorf("auth: exchange code: %w", err)
 	}
 	gu, err := g.fetchUser(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return g.users.EnsureUser(ctx, g.db, gu.ID, gu.Login, gu.Name, gu.AvatarURL)
+	user, err := g.users.EnsureUser(ctx, g.db, gu.ID, gu.Login, gu.Name, gu.AvatarURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	return user, token, nil
+}
+
+// RevokeToken best-effort revokes an OAuth token at GitHub (decisions/0018),
+// called on disconnect. It uses the OAuth app's client credentials as basic
+// auth: DELETE /applications/{client_id}/token with the token in the body.
+// Satisfies service.TokenRevoker.
+func (g *GitHub) RevokeToken(ctx context.Context, token string) error {
+	body := strings.NewReader(`{"access_token":` + strconv.Quote(token) + `}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
+		g.apiBaseURL+"/applications/"+g.conf.ClientID+"/token", body)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(g.conf.ClientID, g.conf.ClientSecret)
+	req.Header.Set("Accept", "application/vnd.github+json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("auth: revoke token: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("auth: revoke token returned %s", resp.Status)
+	}
+	return nil
 }
 
 // githubUser is the slice of GitHub's /user response we store.

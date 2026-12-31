@@ -3,10 +3,16 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
 )
+
+// tokenKeyBytes is the required length of the decoded TOKEN_ENC_KEY (AES-256).
+// Kept as a literal here so config depends on nothing (decisions/0009); it must
+// match internal/crypto.KeySize.
+const tokenKeyBytes = 32
 
 // Config is the fully-resolved server configuration.
 type Config struct {
@@ -17,6 +23,11 @@ type Config struct {
 	GitHubClientSecret string
 	// SessionSecret signs the session cookie. Must be non-empty.
 	SessionSecret string
+	// TokenEncKey is the 32-byte AES-256 key that encrypts stored GitHub OAuth
+	// tokens at rest (decisions/0018), decoded from TOKEN_ENC_KEY (base64 of 32
+	// bytes). Required at boot; a single static key with no rotation in v1.5 —
+	// losing or changing it makes every stored token undecryptable.
+	TokenEncKey []byte
 	// Addr is the listen address, e.g. ":8080".
 	Addr string
 	// BaseURL is this API's public base URL (used to build the OAuth callback).
@@ -82,6 +93,16 @@ func Load() (*Config, error) {
 	}
 	if c.SessionSecret == "" {
 		missing = append(missing, "SESSION_SECRET")
+	}
+	switch raw := os.Getenv("TOKEN_ENC_KEY"); raw {
+	case "":
+		missing = append(missing, "TOKEN_ENC_KEY")
+	default:
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(key) != tokenKeyBytes {
+			return nil, fmt.Errorf("config: TOKEN_ENC_KEY must be base64 of a %d-byte key", tokenKeyBytes)
+		}
+		c.TokenEncKey = key
 	}
 	switch c.StorageBackend {
 	case "local":

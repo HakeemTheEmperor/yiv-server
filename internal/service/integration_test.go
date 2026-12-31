@@ -109,7 +109,7 @@ func TestRoundTripAgainstPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Themes: %v", err)
 	}
-	if len(themes) != 8 {
-		t.Errorf("themes = %d, want 8", len(themes))
+	if len(themes) != 9 {
+		t.Errorf("themes = %d, want 9", len(themes))
 	}
 }
