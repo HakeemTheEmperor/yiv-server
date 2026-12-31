@@ -47,6 +47,7 @@ func NewConnectionService(st ConnectionStore, db store.DBTX, key []byte, revoker
 type ConnectionStatus struct {
 	Connected      bool
 	GitHubLogin    string
+	Scopes         string
 	LastSyncedAt   *time.Time
 	LastError      *string
 	NeedsReconnect bool
@@ -98,6 +99,7 @@ func (s *ConnectionService) Status(ctx context.Context, userID string) (*Connect
 	return &ConnectionStatus{
 		Connected:      true,
 		GitHubLogin:    c.GitHubLogin,
+		Scopes:         c.Scopes,
 		LastSyncedAt:   c.LastSyncedAt,
 		LastError:      c.LastError,
 		NeedsReconnect: c.LastError != nil,

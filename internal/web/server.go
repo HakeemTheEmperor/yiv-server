@@ -26,6 +26,8 @@ type Server struct {
 	editions    *service.EditionService
 	records     *service.RecordService
 	attachments *service.AttachmentService
+	conns       *service.ConnectionService
+	sync        *service.SyncService
 	logger      *slog.Logger
 }
 
@@ -40,6 +42,8 @@ func NewServer(
 	editions *service.EditionService,
 	records *service.RecordService,
 	attachments *service.AttachmentService,
+	conns *service.ConnectionService,
+	sync *service.SyncService,
 	logger *slog.Logger,
 ) *Server {
 	return &Server{
@@ -52,6 +56,8 @@ func NewServer(
 		editions:    editions,
 		records:     records,
 		attachments: attachments,
+		conns:       conns,
+		sync:        sync,
 		logger:      logger,
 	}
 }
@@ -97,6 +103,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/records/{id}/attachments/reorder", s.requireUser(s.handleReorderAttachments))
 	mux.HandleFunc("GET /api/attachments/{id}", s.requireUser(s.handleServeAttachment))
 	mux.HandleFunc("DELETE /api/attachments/{id}", s.requireUser(s.handleDeleteAttachment))
+
+	// GitHub sync (v1.5).
+	mux.HandleFunc("GET /api/github/connection", s.requireUser(s.handleGitHubConnection))
+	mux.HandleFunc("POST /api/github/connect", s.requireUser(s.handleGitHubConnect))
+	mux.HandleFunc("DELETE /api/github/connection", s.requireUser(s.handleGitHubDisconnect))
+	mux.HandleFunc("POST /api/github/sync", s.requireUser(s.handleGitHubSync))
 
 	return s.withCORS(mux)
 }

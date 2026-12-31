@@ -34,6 +34,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 // handleCallback completes the flow: check the state, exchange the code, upsert
 // the user, set the session cookie, and redirect to the app.
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
+	// A connect-state cookie means this is the "connect GitHub sync" round-trip,
+	// not sign-in: store the token instead of (re)authenticating the session.
+	if c, err := r.Cookie(connectStateCookie); err == nil && c.Value != "" {
+		s.handleConnectCallback(w, r, c.Value)
+		return
+	}
+
 	stateCookie, err := r.Cookie(oauthStateCookie)
 	if err != nil || stateCookie.Value == "" || stateCookie.Value != r.URL.Query().Get("state") {
 		writeErrorCode(w, http.StatusBadRequest, "validation", "invalid OAuth state")

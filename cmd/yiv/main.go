@@ -19,6 +19,7 @@ import (
 	"github.com/HakeemTheEmperor/yiv-server/internal/auth"
 	"github.com/HakeemTheEmperor/yiv-server/internal/blob"
 	"github.com/HakeemTheEmperor/yiv-server/internal/config"
+	githubapi "github.com/HakeemTheEmperor/yiv-server/internal/github"
 	"github.com/HakeemTheEmperor/yiv-server/internal/service"
 	"github.com/HakeemTheEmperor/yiv-server/internal/store"
 	"github.com/HakeemTheEmperor/yiv-server/internal/web"
@@ -81,6 +82,14 @@ func run(logger *slog.Logger) error {
 	sessions := auth.NewSessions(cfg)
 	github := auth.NewGitHub(cfg, ps, ps.DB())
 	editions := service.NewEditionService(ps, ps.DB())
+	// GitHub sync (v1.5): the connection service keeps the encrypted token and
+	// revokes it on disconnect via the OAuth app; the sync service pulls PRs.
+	conns := service.NewConnectionService(ps, ps.DB(), cfg.TokenEncKey, github)
+	ghClient := githubapi.New()
+	if cfg.GitHubGraphQLEndpoint != "" {
+		ghClient.Endpoint = cfg.GitHubGraphQLEndpoint
+	}
+	syncer := service.NewSyncService(ps, conns, ghClient, ps.DB())
 	handler := web.NewServer(
 		cfg,
 		sessions,
@@ -91,6 +100,8 @@ func run(logger *slog.Logger) error {
 		editions,
 		service.NewRecordService(ps, editions, ps.DB()),
 		service.NewAttachmentService(ps, blobs, ps.DB()),
+		conns,
+		syncer,
 		logger,
 	).Handler()
 

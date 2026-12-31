@@ -72,6 +72,12 @@ func writeError(w http.ResponseWriter, logger *slog.Logger, err error) {
 	case errors.Is(err, service.ErrConflict):
 		writeErrorCode(w, http.StatusConflict, "conflict",
 			strings.TrimPrefix(err.Error(), "conflict: "))
+	case errors.Is(err, service.ErrNeedsReconnect):
+		writeErrorCode(w, http.StatusConflict, "needs_reconnect",
+			strings.TrimPrefix(err.Error(), "needs_reconnect: "))
+	case errors.Is(err, service.ErrCooldown):
+		writeErrorCode(w, http.StatusTooManyRequests, "cooldown",
+			strings.TrimPrefix(err.Error(), "cooldown: "))
 	default:
 		if logger != nil {
 			logger.Error("unhandled error", "error", err)
@@ -145,6 +151,23 @@ type meDTO struct {
 	AvatarURL   *string `json:"avatarUrl"`
 }
 
+// connectionDTO is the GitHub-connection view (docs/github-sync.md). status is
+// "disconnected" | "connected" | "needs_reconnect".
+type connectionDTO struct {
+	Connected    bool    `json:"connected"`
+	Scopes       string  `json:"scopes"`
+	GitHubLogin  string  `json:"githubLogin"`
+	LastSyncedAt *string `json:"lastSyncedAt"`
+	Status       string  `json:"status"`
+}
+
+// syncResultDTO is the summary a sync returns.
+type syncResultDTO struct {
+	Added   int `json:"added"`
+	Updated int `json:"updated"`
+	Skipped int `json:"skipped"`
+}
+
 // quarterLabels/quarterMonths give each quarter its editorial heading.
 var quarterMonths = map[int]string{
 	1: "January – March",
@@ -163,6 +186,15 @@ func formatDatePtr(t *time.Time) *string {
 		return nil
 	}
 	s := t.Format(dateLayout)
+	return &s
+}
+
+// formatTimePtr renders a nullable timestamp as an RFC3339 string or nil.
+func formatTimePtr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(time.RFC3339)
 	return &s
 }
 

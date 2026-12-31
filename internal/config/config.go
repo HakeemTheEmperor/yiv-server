@@ -21,6 +21,10 @@ type Config struct {
 	// GitHubClientID / GitHubClientSecret are the GitHub OAuth app credentials.
 	GitHubClientID     string
 	GitHubClientSecret string
+	// GitHubGraphQLEndpoint overrides the GraphQL endpoint used by v1.5 sync
+	// (GITHUB_GRAPHQL_ENDPOINT). Empty uses GitHub's default; set it for GitHub
+	// Enterprise or a test stub.
+	GitHubGraphQLEndpoint string
 	// SessionSecret signs the session cookie. Must be non-empty.
 	SessionSecret string
 	// TokenEncKey is the 32-byte AES-256 key that encrypts stored GitHub OAuth
@@ -68,8 +72,9 @@ func (c *Config) CookieSecure() bool {
 func Load() (*Config, error) {
 	c := &Config{
 		DatabaseURL:        os.Getenv("DATABASE_URL"),
-		GitHubClientID:     os.Getenv("GITHUB_CLIENT_ID"),
-		GitHubClientSecret: os.Getenv("GITHUB_CLIENT_SECRET"),
+		GitHubClientID:        os.Getenv("GITHUB_CLIENT_ID"),
+		GitHubClientSecret:    os.Getenv("GITHUB_CLIENT_SECRET"),
+		GitHubGraphQLEndpoint: os.Getenv("GITHUB_GRAPHQL_ENDPOINT"),
 		SessionSecret:      os.Getenv("SESSION_SECRET"),
 		Addr:               getenv("YIV_ADDR", ":8080"),
 		BaseURL:            os.Getenv("YIV_BASE_URL"),
