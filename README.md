@@ -76,23 +76,31 @@ make db-down ARGS=-v    # stop Postgres and wipe the data volume
 
 ## Deploy
 
-Target is TBD, but the shape (see `yiv-hq/decisions/0008`): the API runs as a
-subdomain under the same parent domain as the SPA (e.g. `api.yiv.app` and
-`app.yiv.app`) so the session cookie is first-party across both.
+Deployed to **Render** (native Go build, free plan) at
+`https://api-yiv.toluwalase.me`, with the SPA on Cloudflare Pages at
+`https://yiv.toluwalase.me` — subdomains of one parent domain so the session
+cookie is first-party across both (`decisions/0008`, `0023`). The blueprint is
+`render.yaml`; the full operator walkthrough + runbook is
+**`yiv-hq/docs/DEPLOY.md`**.
 
 - **Build:** `make build` (or `go build -o bin/yiv ./cmd/yiv`) → a single static
   binary; `migrations/` is embedded, so no separate migration step is needed.
-- **Run:** `./bin/yiv`, with the environment set.
+- **Run:** `./bin/yiv`, with the environment set. On Render the platform injects
+  `$PORT` and the server binds it (falling back to `YIV_ADDR`).
 - **Environment (production):**
-  - `DATABASE_URL` — managed Postgres (use `sslmode=require`).
+  - `DATABASE_URL` — managed Postgres (use `sslmode=require`; Neon pooled).
   - `SESSION_SECRET` — long random secret.
+  - **`TOKEN_ENC_KEY`** — base64 of a 32-byte AES-256 key (`openssl rand -base64
+    32`) that encrypts stored GitHub OAuth tokens at rest (`decisions/0018`).
+    **Required** — connect/sync fails without it. (Changing it makes every
+    stored token undecryptable.)
   - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` — a **separate** production OAuth
     app whose callback is `https://<api-host>/auth/github/callback`.
   - `YIV_BASE_URL` — the public `https://` URL of the API (its `https://` prefix
     turns on `Secure` cookies).
-  - `APP_ORIGIN` — the SPA's origin (for CORS), e.g. `https://app.yiv.app`.
-  - `COOKIE_DOMAIN` — the shared parent domain, e.g. `.yiv.app`.
-  - `YIV_ADDR` — listen address if not `:8080`.
+  - `APP_ORIGIN` — the SPA's origin (for CORS), e.g. `https://yiv.toluwalase.me`.
+  - `COOKIE_DOMAIN` — the shared parent domain, e.g. `.toluwalase.me`.
+  - `PORT` (platform-injected) / `YIV_ADDR` — listen address; `PORT` wins.
 
 ### Object storage (production images, decisions/0011)
 
