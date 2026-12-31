@@ -90,6 +90,11 @@ func run(logger *slog.Logger) error {
 		ghClient.Endpoint = cfg.GitHubGraphQLEndpoint
 	}
 	syncer := service.NewSyncService(ps, conns, ghClient, ps.DB())
+	wrapped := service.NewWrappedService(ps, editions, ps.DB(), service.WrappedThresholds{
+		FullMinRecords: cfg.WrappedFullMinRecords,
+		FullMinThemes:  cfg.WrappedFullMinThemes,
+		MinRecords:     cfg.WrappedMinRecords,
+	})
 	handler := web.NewServer(
 		cfg,
 		sessions,
@@ -102,6 +107,7 @@ func run(logger *slog.Logger) error {
 		service.NewAttachmentService(ps, blobs, ps.DB()),
 		conns,
 		syncer,
+		wrapped,
 		logger,
 	).Handler()
 

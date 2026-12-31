@@ -28,6 +28,7 @@ type Server struct {
 	attachments *service.AttachmentService
 	conns       *service.ConnectionService
 	sync        *service.SyncService
+	wrapped     *service.WrappedService
 	logger      *slog.Logger
 }
 
@@ -44,6 +45,7 @@ func NewServer(
 	attachments *service.AttachmentService,
 	conns *service.ConnectionService,
 	sync *service.SyncService,
+	wrapped *service.WrappedService,
 	logger *slog.Logger,
 ) *Server {
 	return &Server{
@@ -58,6 +60,7 @@ func NewServer(
 		attachments: attachments,
 		conns:       conns,
 		sync:        sync,
+		wrapped:     wrapped,
 		logger:      logger,
 	}
 }
@@ -118,6 +121,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/github/connect", s.requireUser(s.handleGitHubConnect))
 	mux.HandleFunc("DELETE /api/github/connection", s.requireUser(s.handleGitHubDisconnect))
 	mux.HandleFunc("POST /api/github/sync", s.requireUser(s.handleGitHubSync))
+
+	// The wrapped (v2).
+	mux.HandleFunc("GET /api/wrapped", s.requireUser(s.handleWrapped))
 
 	return s.withCORS(mux)
 }

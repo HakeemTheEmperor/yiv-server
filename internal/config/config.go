@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -58,6 +59,15 @@ type Config struct {
 	S3SecretAccessKey string
 	S3PublicBase      string
 	S3ForcePathStyle  bool
+
+	// Wrapped thresholds (v2, decisions/0021). The content state the aggregation
+	// endpoint reports is chosen by these: a year with ≥ WrappedFullMinRecords
+	// records across ≥ WrappedFullMinThemes themes is "full", one with at least a
+	// visible scene but below that bar is "quieter", and the headline scene needs
+	// ≥ WrappedMinRecords records to show. Start conservative, tune later.
+	WrappedFullMinRecords int
+	WrappedFullMinThemes  int
+	WrappedMinRecords     int
 }
 
 // CookieSecure reports whether the session cookie should carry the Secure
@@ -90,6 +100,10 @@ func Load() (*Config, error) {
 		S3SecretAccessKey: os.Getenv("S3_SECRET_ACCESS_KEY"),
 		S3PublicBase:      os.Getenv("S3_PUBLIC_BASE"),
 		S3ForcePathStyle:  os.Getenv("S3_FORCE_PATH_STYLE") == "true",
+
+		WrappedFullMinRecords: getenvInt("WRAPPED_FULL_MIN_RECORDS", 12),
+		WrappedFullMinThemes:  getenvInt("WRAPPED_FULL_MIN_THEMES", 2),
+		WrappedMinRecords:     getenvInt("WRAPPED_MIN_RECORDS", 3),
 	}
 
 	var missing []string
@@ -139,6 +153,17 @@ func Load() (*Config, error) {
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+// getenvInt returns the environment value for key parsed as an int, or def when
+// unset, empty, or unparseable.
+func getenvInt(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }
