@@ -10,8 +10,31 @@ import (
 	"github.com/HakeemTheEmperor/yiv-server/internal/service"
 )
 
-// currentYear is the roadmap year v0 operates on (the current calendar year).
+// currentYear is the default roadmap year a request targets (the current
+// calendar year) when none is given.
 func currentYear() int { return time.Now().Year() }
+
+// resolveYear picks the roadmap year a plan write targets: the request's year
+// when given — which must name an edition the user already has, unless it is
+// the current year, which auto-provisions on first use (decisions/0013) — else
+// the current year. It writes the error and returns ok=false on failure.
+func (s *Server) resolveYear(w http.ResponseWriter, r *http.Request, want *int) (int, bool) {
+	if want == nil {
+		return currentYear(), true
+	}
+	n := *want
+	if n < 2000 || n > 3000 {
+		writeErrorCode(w, http.StatusBadRequest, "validation", "year must be a 4-digit year")
+		return 0, false
+	}
+	if n != currentYear() {
+		if err := s.editions.MustExist(r.Context(), userID(r.Context()), n); err != nil {
+			writeError(w, s.logger, err)
+			return 0, false
+		}
+	}
+	return n, true
+}
 
 // handleRoadmap returns the user's roadmap for ?year=YYYY (default current),
 // items grouped by quarter.
@@ -70,9 +93,11 @@ type createItemReq struct {
 	ThemeID       int     `json:"themeId"`
 	TargetQuarter int     `json:"targetQuarter"`
 	TargetDate    *string `json:"targetDate"`
+	Year          *int    `json:"year"`
 }
 
-// handleCreateItem creates an item in the current roadmap.
+// handleCreateItem creates an item in the roadmap for the request's year
+// (default: the current year), so the edition on screen is the one written to.
 func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 	var req createItemReq
 	if err := decodeJSON(r, &req); err != nil {
@@ -94,7 +119,11 @@ func (s *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		in.TargetDate = &d
 	}
 
-	item, err := s.items.Create(r.Context(), userID(r.Context()), currentYear(), in)
+	year, ok := s.resolveYear(w, r, req.Year)
+	if !ok {
+		return
+	}
+	item, err := s.items.Create(r.Context(), userID(r.Context()), year, in)
 	if err != nil {
 		writeError(w, s.logger, err)
 		return
@@ -220,6 +249,7 @@ func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
 
 type reorderReq struct {
 	OrderedIDs []string `json:"orderedIds"`
+	Year       *int     `json:"year"`
 }
 
 // handleReorder renumbers one quarter's items to match orderedIds.
@@ -234,7 +264,11 @@ func (s *Server) handleReorder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.logger, err)
 		return
 	}
-	if err := s.items.Reorder(r.Context(), userID(r.Context()), currentYear(), quarter, req.OrderedIDs); err != nil {
+	year, ok := s.resolveYear(w, r, req.Year)
+	if !ok {
+		return
+	}
+	if err := s.items.Reorder(r.Context(), userID(r.Context()), year, quarter, req.OrderedIDs); err != nil {
 		writeError(w, s.logger, err)
 		return
 	}
