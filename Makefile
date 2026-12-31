@@ -5,6 +5,7 @@ export
 endif
 
 DATABASE_URL ?= postgres://yiv:yiv@localhost:5432/yiv?sslmode=disable
+BLOB_LOCAL_ROOT ?= ./data/blobs
 
 .PHONY: run build tidy db db-down seed dev
 
@@ -28,8 +29,12 @@ db:
 db-down:
 	docker compose down $(ARGS)
 
-# seed loads sample development data into the running database.
+# seed loads sample development data: it copies the sample image into the local
+# blob store (so the demo record's image serves on STORAGE_BACKEND=local), then
+# loads scripts/seed.sql.
 seed:
+	mkdir -p "$(BLOB_LOCAL_ROOT)/records/seed-demo"
+	cp scripts/seed-assets/record-sample.jpg "$(BLOB_LOCAL_ROOT)/records/seed-demo/record-sample.jpg"
 	psql "$(DATABASE_URL)" -f scripts/seed.sql
 
 # dev brings up the database, then runs the API in the foreground.

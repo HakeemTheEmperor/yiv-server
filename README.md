@@ -1,6 +1,6 @@
 # yiv-server
 
-The Go HTTP API for **YIV**, a year-recorder (roadmap + records + year-end wrapped). v0 is the roadmap module.
+The Go HTTP API for **YIV**, a year-recorder (roadmap + records + year-end wrapped). v1 adds a chronological **journal** of records (jobs, open-source contributions, projects) with **image uploads** (local in dev, S3-compatible in prod).
 
 ## Stack
 
@@ -53,11 +53,17 @@ Fill in `.env` (copied from `.env.example`):
 ### Sample data (optional)
 
 ```sh
-make seed    # loads scripts/seed.sql: a demo user + a roadmap for this year
+make seed    # demo user + roadmap + journal records (with one image)
 ```
 
+`make seed` copies `scripts/seed-assets/record-sample.jpg` into the local blob
+store (`$BLOB_LOCAL_ROOT/records/seed-demo/…`) and then loads `scripts/seed.sql`
+— a demo user, a roadmap for this year (with a slipped item), and a few journal
+records, including an OSS contribution that fulfils the slipped item and shows
+the seeded image. It assumes `STORAGE_BACKEND=local` (the default).
+
 The demo user has no real GitHub identity, so this is for inspecting the API and
-the roadmap view, not for signing in. See `scripts/seed.sql`.
+the views, not for signing in. See `scripts/seed.sql`.
 
 ### Other tasks
 
@@ -87,6 +93,28 @@ subdomain under the same parent domain as the SPA (e.g. `api.yiv.app` and
   - `APP_ORIGIN` — the SPA's origin (for CORS), e.g. `https://app.yiv.app`.
   - `COOKIE_DOMAIN` — the shared parent domain, e.g. `.yiv.app`.
   - `YIV_ADDR` — listen address if not `:8080`.
+
+### Object storage (production images, decisions/0011)
+
+Uploads go **through the API** (validated, EXIF-stripped) to a blob store chosen
+by `STORAGE_BACKEND`. Dev uses `local` (files under `BLOB_LOCAL_ROOT`); prod uses
+`s3` — one driver for **AWS S3, Cloudflare R2, MinIO, and any S3-compatible
+store**. Switching providers is config, not code:
+
+- `STORAGE_BACKEND=s3`
+- `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` — required.
+- `S3_REGION` **or** `S3_ENDPOINT` — one is required. Leave `S3_ENDPOINT` empty
+  for **AWS S3** and set `S3_REGION` (e.g. `us-east-1`); for **Cloudflare R2**
+  set `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com` (region may be
+  `auto`); for **MinIO** set `S3_ENDPOINT` to the host and
+  `S3_FORCE_PATH_STYLE=true`.
+- `S3_PUBLIC_BASE` (optional) — serve objects from a public/CDN base instead of
+  short-lived presigned URLs (e.g. an R2 public bucket or a CDN in front of S3).
+
+Secrets live in the environment, never in the repo. `GET /api/attachments/{id}`
+redirects to a presigned (or `S3_PUBLIC_BASE`) URL under `s3`, and streams the
+bytes under `local`. Exercise the `s3` path with real credentials **outside CI**
+(CI has no secrets).
 
 ## Where things are decided
 

@@ -8,7 +8,14 @@
 --
 -- It creates a demo user with a roadmap for the current year and a handful of
 -- items across the quarters — including one slipped item (so the correction
--- mark shows) and a dated note. Re-running it is a no-op (idempotent).
+-- mark shows) and a dated note — plus a few journal records (a job, a project,
+-- and an open-source contribution that fulfils the slipped item and carries one
+-- image). Re-running it is a no-op (idempotent).
+--
+-- The image row points at a local blob at a fixed storage key; `make seed`
+-- copies scripts/seed-assets/record-sample.jpg into $BLOB_LOCAL_ROOT at that
+-- key first, so the journal shows the image on the `local` backend. (byte_size
+-- and width/height below match that asset — keep them in step if you swap it.)
 --
 -- The demo user has no real GitHub identity, so signing in with GitHub creates
 -- a separate account; this data is for inspecting the API and the roadmap view,
@@ -20,6 +27,7 @@ declare
   v_roadmap_id uuid;
   v_year       smallint := extract(year from now())::smallint;
   v_item_slip  uuid;
+  v_rec_contrib uuid;
 begin
   -- Demo user (sentinel github_id, won't collide with a real OAuth login).
   insert into users (github_id, github_login, name)
@@ -63,5 +71,35 @@ begin
   values
     (v_roadmap_id, 6, 'Run a half marathon',      'Train up from a 10k base.',            'planned',     4, 4, 0);
 
-  raise notice 'Seeded roadmap % for % (year %).', v_roadmap_id, 'demo', v_year;
+  -- Journal records (v1). Clear first so re-runs stay deterministic; deleting a
+  -- record cascades its attachments.
+  delete from records where roadmap_id = v_roadmap_id;
+
+  -- A job early in the year.
+  insert into records (roadmap_id, kind, title, description, theme_id, occurred_on, details)
+  values (v_roadmap_id, 'job', 'Started as a Backend Engineer',
+          'New role — mostly Go and Postgres.', 1, make_date(v_year, 1, 15),
+          '{"company":"Northwind","role":"Backend Engineer"}');
+
+  -- An open-source contribution that fulfils the slipped roadmap item, with an
+  -- image attached.
+  insert into records (roadmap_id, kind, title, description, theme_id, url,
+                       occurred_on, roadmap_item_id, source, details)
+  values (v_roadmap_id, 'contribution', 'Merged a fix into an OSS library',
+          'A non-trivial pull request, reviewed and merged.', 2,
+          'https://github.com/example/repo/pull/123', make_date(v_year, 3, 9),
+          v_item_slip, 'manual', '{"repo":"example/repo","prNumber":123}')
+  returning id into v_rec_contrib;
+
+  -- The seeded image for that contribution (see the header note on the blob).
+  insert into attachments (record_id, storage_key, content_type, byte_size, width, height, sort_order)
+  values (v_rec_contrib, 'records/seed-demo/record-sample.jpg', 'image/jpeg', 5390, 480, 320, 0);
+
+  -- A project shipped mid-year.
+  insert into records (roadmap_id, kind, title, description, theme_id, url, occurred_on, details)
+  values (v_roadmap_id, 'project', 'Shipped YIV v0',
+          'The roadmap module, end to end.', 3, 'https://yiv.app',
+          make_date(v_year, 6, 20), '{"stack":"Go \u00b7 React"}');
+
+  raise notice 'Seeded roadmap % for % (year %) with records + 1 image.', v_roadmap_id, 'demo', v_year;
 end $$;
