@@ -297,6 +297,19 @@ func (s *PostgresStore) DeleteAttachment(ctx context.Context, db DBTX, userID, i
 	return nil
 }
 
+// ReorderAttachments renumbers one record's attachments so their sort_order
+// matches orderedIDs (0..n-1). The ids must be exactly that record's
+// attachments; the service validates the set before calling.
+func (s *PostgresStore) ReorderAttachments(ctx context.Context, db DBTX, recordID string, orderedIDs []string) error {
+	const q = `
+		update attachments a set
+			sort_order = d.ord - 1
+		from (select id, ord from unnest($1::uuid[]) with ordinality as u(id, ord)) d
+		where a.id = d.id and a.record_id = $2::uuid`
+	_, err := db.Exec(ctx, q, orderedIDs, recordID)
+	return err
+}
+
 // listAttachmentsForRecords loads the attachments of many records in one query.
 func (s *PostgresStore) listAttachmentsForRecords(ctx context.Context, db DBTX, recordIDs []string) ([]models.Attachment, error) {
 	const q = `

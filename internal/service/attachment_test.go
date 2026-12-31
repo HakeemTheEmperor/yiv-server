@@ -65,6 +65,21 @@ func (f *fakeAttachmentStore) DeleteAttachment(_ context.Context, _ store.DBTX, 
 	return store.ErrNoRows
 }
 
+func (f *fakeAttachmentStore) ReorderAttachments(_ context.Context, _ store.DBTX, _ string, orderedIDs []string) error {
+	byID := make(map[string]models.Attachment, len(f.atts))
+	for _, a := range f.atts {
+		byID[a.ID] = a
+	}
+	next := make([]models.Attachment, 0, len(orderedIDs))
+	for i, id := range orderedIDs {
+		a := byID[id]
+		a.SortOrder = i
+		next = append(next, a)
+	}
+	f.atts = next
+	return nil
+}
+
 func jpegWithExif(t *testing.T, w, h int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -150,5 +165,45 @@ func TestUploadRejectsUnknownRecord(t *testing.T) {
 	_, err := svc.Upload(context.Background(), "user-1", "missing", jpegWithExif(t, 50, 50))
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestReorderAttachments renumbers three images and rejects a set that is not a
+// permutation of the record's attachments.
+func TestReorderAttachments(t *testing.T) {
+	svc, _, _ := newAttachmentSvc(t)
+	ctx := context.Background()
+	a1, _ := svc.Upload(ctx, "user-1", "rec-1", jpegWithExif(t, 10, 10))
+	a2, _ := svc.Upload(ctx, "user-1", "rec-1", jpegWithExif(t, 10, 10))
+	a3, _ := svc.Upload(ctx, "user-1", "rec-1", jpegWithExif(t, 10, 10))
+
+	want := []string{a3.ID, a1.ID, a2.ID}
+	got, err := svc.Reorder(ctx, "user-1", "rec-1", want)
+	if err != nil {
+		t.Fatalf("Reorder: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d attachments, want 3", len(got))
+	}
+	for i, a := range got {
+		if a.ID != want[i] {
+			t.Errorf("position %d = %s, want %s", i, a.ID, want[i])
+		}
+		if a.SortOrder != i {
+			t.Errorf("%s sortOrder = %d, want %d", a.ID, a.SortOrder, i)
+		}
+	}
+
+	// A set that drops an image is rejected.
+	if _, err := svc.Reorder(ctx, "user-1", "rec-1", []string{a1.ID, a2.ID}); !errors.Is(err, ErrValidation) {
+		t.Errorf("short set: error = %v, want ErrValidation", err)
+	}
+	// A duplicate is rejected.
+	if _, err := svc.Reorder(ctx, "user-1", "rec-1", []string{a1.ID, a1.ID, a2.ID}); !errors.Is(err, ErrValidation) {
+		t.Errorf("duplicate: error = %v, want ErrValidation", err)
+	}
+	// An unknown record is a not-found.
+	if _, err := svc.Reorder(ctx, "user-1", "missing", []string{a1.ID}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown record: error = %v, want ErrNotFound", err)
 	}
 }

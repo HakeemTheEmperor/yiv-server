@@ -19,6 +19,7 @@ type AttachmentStore interface {
 	ListAttachments(ctx context.Context, db store.DBTX, recordID string) ([]models.Attachment, error)
 	GetAttachment(ctx context.Context, db store.DBTX, userID, id string) (*models.Attachment, error)
 	DeleteAttachment(ctx context.Context, db store.DBTX, userID, id string) error
+	ReorderAttachments(ctx context.Context, db store.DBTX, recordID string, orderedIDs []string) error
 }
 
 // AttachmentService runs the image pipeline (decisions/0011): it owns the
@@ -115,9 +116,51 @@ func (s *AttachmentService) Delete(ctx context.Context, userID, id string) error
 	return nil
 }
 
+// Reorder renumbers a record's attachments to match orderedIDs (sort order),
+// returning them in the new order. The ids must be exactly the record's current
+// attachments — no adds or drops. Like Upload and Delete, it is not gated by the
+// edition seal (images are not the plan, decisions/0013/0015); it only requires
+// the record be owned by the user.
+func (s *AttachmentService) Reorder(ctx context.Context, userID, recordID string, orderedIDs []string) ([]models.Attachment, error) {
+	rec, err := s.store.GetRecord(ctx, s.db, userID, recordID)
+	if err != nil {
+		return nil, mapNotFound(err) // ownership + existence
+	}
+	if err := sameAttachmentSet(rec.Attachments, orderedIDs); err != nil {
+		return nil, err
+	}
+	if err := s.store.ReorderAttachments(ctx, s.db, recordID, orderedIDs); err != nil {
+		return nil, err
+	}
+	return s.store.ListAttachments(ctx, s.db, recordID)
+}
+
 // Blobs exposes the blob backend so the serve handler (p-403) can stream a
 // local object or redirect to an s3 URL.
 func (s *AttachmentService) Blobs() blob.Store { return s.blobs }
+
+// sameAttachmentSet checks orderedIDs is a permutation of the record's
+// attachment ids — no adds, drops, or duplicates.
+func sameAttachmentSet(current []models.Attachment, orderedIDs []string) error {
+	if len(current) != len(orderedIDs) {
+		return validationf("orderedIds must list all %d images of the record (got %d)", len(current), len(orderedIDs))
+	}
+	want := make(map[string]bool, len(current))
+	for _, a := range current {
+		want[a.ID] = true
+	}
+	seen := make(map[string]bool, len(orderedIDs))
+	for _, id := range orderedIDs {
+		if !want[id] {
+			return validationf("orderedIds contains %s, which is not an image of this record", id)
+		}
+		if seen[id] {
+			return validationf("orderedIds contains a duplicate: %s", id)
+		}
+		seen[id] = true
+	}
+	return nil
+}
 
 // objectKey builds a collision-resistant storage key under a record's prefix.
 func objectKey(recordID, ext string) (string, error) {

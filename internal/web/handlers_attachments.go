@@ -44,6 +44,30 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, toAttachmentDTO(*att))
 }
 
+type reorderAttachmentsReq struct {
+	OrderedIDs []string `json:"orderedIds"`
+}
+
+// handleReorderAttachments renumbers a record's images to match orderedIds and
+// returns the record's attachments in their new order.
+func (s *Server) handleReorderAttachments(w http.ResponseWriter, r *http.Request) {
+	var req reorderAttachmentsReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, s.logger, err)
+		return
+	}
+	atts, err := s.attachments.Reorder(r.Context(), userID(r.Context()), r.PathValue("id"), req.OrderedIDs)
+	if err != nil {
+		writeError(w, s.logger, err)
+		return
+	}
+	out := make([]attachmentDTO, len(atts))
+	for i, a := range atts {
+		out[i] = toAttachmentDTO(a)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"attachments": out})
+}
+
 // handleServeAttachment serves an attachment's bytes (dev/local) or redirects
 // to a presigned/public URL (prod/s3).
 func (s *Server) handleServeAttachment(w http.ResponseWriter, r *http.Request) {

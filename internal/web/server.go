@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Attachments (v1).
 	mux.HandleFunc("POST /api/records/{id}/attachments", s.requireUser(s.handleUploadAttachment))
+	mux.HandleFunc("POST /api/records/{id}/attachments/reorder", s.requireUser(s.handleReorderAttachments))
 	mux.HandleFunc("GET /api/attachments/{id}", s.requireUser(s.handleServeAttachment))
 	mux.HandleFunc("DELETE /api/attachments/{id}", s.requireUser(s.handleDeleteAttachment))
 
