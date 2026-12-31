@@ -33,7 +33,10 @@ type Config struct {
 	// bytes). Required at boot; a single static key with no rotation in v1.5 —
 	// losing or changing it makes every stored token undecryptable.
 	TokenEncKey []byte
-	// Addr is the listen address, e.g. ":8080".
+	// Addr is the listen address, e.g. ":8080". In prod on Render (decisions/0023)
+	// the platform injects a dynamic PORT and routes to it; PORT takes precedence
+	// over YIV_ADDR so the first deploy binds the right port and passes the health
+	// check.
 	Addr string
 	// BaseURL is this API's public base URL (used to build the OAuth callback).
 	BaseURL string
@@ -86,7 +89,7 @@ func Load() (*Config, error) {
 		GitHubClientSecret:    os.Getenv("GITHUB_CLIENT_SECRET"),
 		GitHubGraphQLEndpoint: os.Getenv("GITHUB_GRAPHQL_ENDPOINT"),
 		SessionSecret:      os.Getenv("SESSION_SECRET"),
-		Addr:               getenv("YIV_ADDR", ":8080"),
+		Addr:               listenAddr(),
 		BaseURL:            os.Getenv("YIV_BASE_URL"),
 		AppOrigin:          os.Getenv("APP_ORIGIN"),
 		CookieDomain:       os.Getenv("COOKIE_DOMAIN"),
@@ -147,6 +150,20 @@ func Load() (*Config, error) {
 	}
 
 	return c, nil
+}
+
+// listenAddr resolves the HTTP listen address. A platform-injected PORT (Render,
+// decisions/0023) wins: it arrives as a bare number, so it is prefixed with ":";
+// a PORT already shaped like an address is used as-is. Otherwise YIV_ADDR,
+// default ":8080".
+func listenAddr() string {
+	if p := os.Getenv("PORT"); p != "" {
+		if strings.HasPrefix(p, ":") {
+			return p
+		}
+		return ":" + p
+	}
+	return getenv("YIV_ADDR", ":8080")
 }
 
 // getenv returns the environment value for key, or def when unset or empty.

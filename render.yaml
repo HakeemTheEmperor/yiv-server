@@ -1,0 +1,49 @@
+# Render blueprint for the YIV API (decisions/0023, docs/deployment.md).
+# Native Go build (no Dockerfile); migrations run on boot. Free plan — one
+# instance, spins down after ~15 min idle (≈50s cold start), which the
+# migrations-on-boot design requires (a single instance can't race itself).
+# Render injects $PORT and routes to it; the server honors PORT (see config.go).
+#
+# Secret values are NOT committed: keys marked `sync: false` are entered in the
+# Render dashboard. Non-secret config (domains, region, backend) is literal here
+# so the deploy is reproducible. See DEPLOY.md for the full runbook.
+services:
+  - type: web
+    name: yiv-api
+    runtime: go
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: go build -o bin/yiv ./cmd/yiv
+    startCommand: ./bin/yiv
+    healthCheckPath: /healthz
+    autoDeploy: false # deploys are driven by the gated deploy.yml workflow
+    envVars:
+      # --- non-secret config (public; committed for reproducibility) ---
+      - key: YIV_BASE_URL
+        value: https://api-yiv.toluwalase.me
+      - key: APP_ORIGIN
+        value: https://yiv.toluwalase.me
+      - key: COOKIE_DOMAIN
+        value: .toluwalase.me
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_REGION
+        value: eu-central-1
+      # --- secrets & deploy-specific values (set in the Render dashboard) ---
+      - key: DATABASE_URL # Neon pooled, sslmode=require
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: TOKEN_ENC_KEY # AES-256-GCM key, base64 of 32 bytes (decisions/0018)
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
