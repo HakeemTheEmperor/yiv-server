@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -140,6 +141,48 @@ func (s *PostgresStore) DeleteRecord(ctx context.Context, db DBTX, userID, id st
 		return ErrNoRows
 	}
 	return nil
+}
+
+// GetContributionByPR finds a user's github-synced contribution for a given
+// (repo, prNumber), or ErrNoRows if none. It is scoped to the user (through the
+// owning roadmap) and to source='github', so a manually-entered row with the
+// same repo/PR is never matched — that coexistence is intended (decisions/0017).
+func (s *PostgresStore) GetContributionByPR(ctx context.Context, db DBTX, userID, repo string, prNumber int) (*models.Record, error) {
+	q := `select` + recordColumns + recordFrom + `
+		where r.user_id = $1::uuid
+		  and re.source = 'github' and re.kind = 'contribution'
+		  and re.details->>'repo' = $2 and re.details->>'prNumber' = $3`
+	re, err := scanRecord(db.QueryRow(ctx, q, userID, repo, strconv.Itoa(prNumber)))
+	if err != nil {
+		return nil, err
+	}
+	atts, err := s.ListAttachments(ctx, db, re.ID)
+	if err != nil {
+		return nil, err
+	}
+	re.Attachments = atts
+	return re, nil
+}
+
+// RefreshContribution rewrites only the GitHub-owned fields of a synced record
+// (title, url, occurred_on, details) and advances updated_at. The user's own
+// additions — description, theme, the fulfils link, attachments — are left
+// untouched (decisions/0017). Only a source='github' row is affected.
+func (s *PostgresStore) RefreshContribution(ctx context.Context, db DBTX, id, title string, url *string, occurredOn time.Time, details map[string]any) error {
+	dj, err := detailsJSON(details)
+	if err != nil {
+		return err
+	}
+	const q = `
+		update records set
+			title       = $2,
+			url         = $3,
+			occurred_on = $4,
+			details     = $5::jsonb,
+			updated_at  = now()
+		where id = $1::uuid and source = 'github'`
+	_, err = db.Exec(ctx, q, id, title, url, occurredOn, dj)
+	return err
 }
 
 // --- record reads -----------------------------------------------------------

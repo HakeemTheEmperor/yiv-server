@@ -12,4 +12,5 @@ var (
 	_ EditionStore    = (*store.PostgresStore)(nil)
 	_ AttachmentStore = (*store.PostgresStore)(nil)
 	_ ConnectionStore = (*store.PostgresStore)(nil)
+	_ SyncStore       = (*store.PostgresStore)(nil)
 )

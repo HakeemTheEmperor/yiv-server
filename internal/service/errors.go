@@ -22,6 +22,11 @@ var (
 	ErrValidation = errors.New("validation")
 	ErrConflict   = errors.New("conflict")
 	ErrSealed     = errors.New("sealed")
+	// GitHub sync (v1.5): ErrNeedsReconnect → 409 needs_reconnect (no live
+	// connection, or GitHub rejected the token); ErrCooldown → 429 cooldown
+	// (synced too recently). Mapped to HTTP in the web layer (decisions/0017).
+	ErrNeedsReconnect = errors.New("needs_reconnect")
+	ErrCooldown       = errors.New("cooldown")
 )
 
 // validationf builds a validation error carrying a client-facing message while
@@ -41,4 +46,16 @@ func conflictf(format string, args ...any) error {
 // carrying a client-facing message while matching errors.Is(err, ErrSealed).
 func sealedf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrSealed, fmt.Sprintf(format, args...))
+}
+
+// reconnectf builds a needs-reconnect error carrying a client-facing message
+// while matching errors.Is(err, ErrNeedsReconnect).
+func reconnectf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrNeedsReconnect, fmt.Sprintf(format, args...))
+}
+
+// cooldownf builds a cooldown error carrying a client-facing message while
+// matching errors.Is(err, ErrCooldown).
+func cooldownf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrCooldown, fmt.Sprintf(format, args...))
 }
